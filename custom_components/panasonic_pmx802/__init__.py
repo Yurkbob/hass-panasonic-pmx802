@@ -16,9 +16,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, EQ_INDEX_MAP, FM_PRESETS, PLATFORMS, REVERSE_SOURCES
+from .const import DOMAIN, EQ_INDEX_MAP, MAX_FM_PRESETS, PLATFORMS, REVERSE_SOURCES
 
 _LOGGER = logging.getLogger(__name__)
+
 
 def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
     """Извлекает частоту (90.80MHz) и RDS-название из ответа AllJoyn."""
@@ -38,15 +39,6 @@ def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
     except Exception:
         return None, None
 
-def _match_fm_preset(freq: str | None) -> str | None:
-    """Находит название пресета из списка FM_PRESETS по текущей частоте (например 90.80MHz -> 90.8)."""
-    if not freq:
-        return None
-    short_freq = freq.replace("MHz", "")[:4]  # "90.80MHz" -> "90.8"
-    for preset_name in FM_PRESETS:
-        if short_freq in preset_name:
-            return preset_name
-    return None
 
 class PanasonicCoordinator(DataUpdateCoordinator):
     """Координатор локального опроса и управления центром."""
@@ -60,6 +52,9 @@ class PanasonicCoordinator(DataUpdateCoordinator):
         )
         self.host = host
         self.session: aiohttp.ClientSession = async_get_clientsession(hass)
+        self._rds_cache: dict[str, str] = {}
+        self._raw_presets: dict[int, str] = {}
+        self._scan_counter = 0
 
     async def async_send_alljoyn(self, apiname: str, arg: str = "", with_newline: bool = True) -> dict:
         """Отправка команды в мост panaext:set/alljoyn."""
@@ -70,6 +65,34 @@ class PanasonicCoordinator(DataUpdateCoordinator):
         async with self.session.get(url, timeout=5) as resp:
             text = await resp.text()
             return json.loads(text)
+
+    async def async_scan_fm_presets(self) -> None:
+        """Сканирует ячейки памяти FM (1..30) через GetFolderMusicInfo."""
+        found: dict[int, str] = {}
+        for idx in range(1, MAX_FM_PRESETS + 1):
+            arg_b64 = base64.b64encode(bytes([5, 0, idx])).decode()
+            try:
+                resp = await self.async_send_alljoyn("GetFolderMusicInfo", arg_b64, True)
+                freq, rds = _parse_fm_info(resp.get("arg", ""))
+                if freq:
+                    found[idx] = freq
+                    if rds and freq not in self._rds_cache:
+                        self._rds_cache[freq] = rds
+            except Exception:
+                continue
+        if found:
+            self._raw_presets = found
+
+    def _build_fm_options(self) -> dict[str, str]:
+        """Собирает словарь {'1: 89.50 MHz — Kalina FM': 'AgUAAQ=='}."""
+        options: dict[str, str] = {}
+        for idx, freq in sorted(self._raw_presets.items()):
+            clean_freq = freq.replace("MHz", " MHz")
+            rds = self._rds_cache.get(freq)
+            label = f"{idx}: {clean_freq} — {rds}" if rds else f"{idx}: {clean_freq}"
+            play_b64 = base64.b64encode(bytes([2, 5, 0, idx])).decode()
+            options[label] = play_b64
+        return options
 
     async def _async_update_data(self) -> dict:
         """Сбор всех статусов за один цикл."""
@@ -83,11 +106,29 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             dim = await self.async_send_alljoyn("GetDimmer", "", False)
 
             source = REVERSE_SOURCES.get(sel.get("arg", ""), "Network")
-            fm_freq, fm_rds, fm_preset = None, None, None
+
+            # Сканируем память FM при первом запуске или каждые 6 циклов (~1 раз в минуту), если центр включён
+            if not self._raw_presets or (pwr.get("arg") == "AQ==" and self._scan_counter % 6 == 0):
+                await self.async_scan_fm_presets()
+            self._scan_counter += 1
+
+            fm_freq, fm_rds = None, None
             if source == "FM":
                 latest = await self.async_send_alljoyn("GetLatestStatus", "", False)
                 fm_freq, fm_rds = _parse_fm_info(latest.get("arg", ""))
-                fm_preset = _match_fm_preset(fm_freq)
+                if fm_freq and fm_rds:
+                    self._rds_cache[fm_freq] = fm_rds
+                elif fm_freq and fm_freq in self._rds_cache:
+                    fm_rds = self._rds_cache[fm_freq]
+
+            fm_options = self._build_fm_options()
+            fm_preset = None
+            if fm_freq:
+                clean_current = fm_freq.replace("MHz", " MHz")
+                for label in fm_options:
+                    if clean_current in label:
+                        fm_preset = label
+                        break
 
             eq_mode = "FLAT"
             eq_arg = eq_resp.get("arg", "")
@@ -110,6 +151,7 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 "source": source,
                 "fm_freq": fm_freq,
                 "fm_rds": fm_rds,
+                "fm_options": fm_options,
                 "fm_preset": fm_preset,
                 "eq": eq_mode,
                 "bass": bass,
@@ -121,6 +163,7 @@ class PanasonicCoordinator(DataUpdateCoordinator):
         except Exception as err:
             raise UpdateFailed(f"Ошибка связи с Panasonic PMX802: {err}") from err
 
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Настройка интеграции из UI."""
     coordinator = PanasonicCoordinator(hass, entry.data[CONF_HOST])
@@ -129,6 +172,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Выгрузка интеграции."""
