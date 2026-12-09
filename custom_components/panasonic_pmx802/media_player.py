@@ -85,6 +85,11 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
         return MediaPlayerState.ON
 
     @property
+    def source_list(self) -> list[str]:
+        """Явный список входов для отображения селектора на карточке."""
+        return list(SOURCES.keys())
+        
+    @property
     def source(self) -> str | None:
         return self.coordinator.data.get("source")
 
