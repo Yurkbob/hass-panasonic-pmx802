@@ -72,7 +72,8 @@ class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        return self._current
+        return self.coordinator.data.get("fm_preset") or self._current
+
 
     async def async_select_option(self, option: str) -> None:
         if code := FM_PRESETS.get(option):
