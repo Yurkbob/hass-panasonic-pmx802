@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, EQ_MODES, EQ_PRESET_MAP, FM_PRESETS
+from .const import DOMAIN, EQ_MODES, EQ_PRESET_MAP
 
 
 async def async_setup_entry(
@@ -57,12 +57,11 @@ class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
 
 
 class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
-    """Выбор сохранённой FM-станции (1–9)."""
+    """Динамический список FM-станций (1–30) из памяти PMX802."""
 
     _attr_has_entity_name = True
     _attr_name = "FM Станция"
     _attr_icon = "mdi:radio"
-    _attr_options = list(FM_PRESETS.keys())
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
@@ -71,12 +70,29 @@ class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
         self._current: str | None = None
 
     @property
-    def current_option(self) -> str | None:
-        return self.coordinator.data.get("fm_preset") or self._current
+    def options(self) -> list[str]:
+        fm_opts = self.coordinator.data.get("fm_options", {})
+        return list(fm_opts.keys()) if fm_opts else ["Нет сохранённых станций"]
 
+    @property
+    def current_option(self) -> str | None:
+        preset = self.coordinator.data.get("fm_preset")
+        if preset and preset in self.options:
+            return preset
+        if self._current and self._current in self.options:
+            return self._current
+        return None
 
     async def async_select_option(self, option: str) -> None:
-        if code := FM_PRESETS.get(option):
+        fm_opts = self.coordinator.data.get("fm_options", {})
+        if code := fm_opts.get(option):
             self._current = option
+            # Если центр не в режиме FM — сначала переключаем на FM
+            if self.coordinator.data.get("source") != "FM":
+                await self.coordinator.async_send_alljoyn("SetSelector", "AgU=")
+                await asyncio.sleep(0.5)
             await self.coordinator.async_send_alljoyn("SetFolderMusicPlay", code)
             self.async_write_ha_state()
+            # Ждём ~2.5 сек, пока тюнер поймает RDS-название, и обновляем список
+            await asyncio.sleep(2.5)
+            await self.coordinator.async_request_refresh()
