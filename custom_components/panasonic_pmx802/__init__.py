@@ -46,15 +46,20 @@ def _parse_cd_status(b64_arg: str) -> tuple[str, int | None, int | None]:
         return "idle", None, None
     try:
         raw = base64.b64decode(b64_arg)
-        if len(raw) >= 14:
+        if len(raw) >= 4:
             state_code = raw[3]
             cd_state = {0: "playing", 1: "paused", 2: "idle"}.get(state_code, "idle")
-            track = int(raw[9]) if raw[9] > 0 else None
-            pos_sec = int(raw[11]) * 60 + int(raw[13])
+            track = int(raw[9]) if (len(raw) > 9 and raw[9] > 0) else None
+            pos_sec = None
+            if len(raw) >= 14:
+                pos_sec = int(raw[11]) * 60 + int(raw[13])
+            elif len(raw) >= 13:
+                pos_sec = int(raw[11]) * 60 + int(raw[12])
             return cd_state, track, pos_sec
     except Exception:
         pass
     return "idle", None, None
+
 
 
 def _parse_cd_toc(b64_arg: str) -> int | None:
