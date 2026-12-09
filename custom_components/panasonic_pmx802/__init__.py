@@ -40,6 +40,36 @@ def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
         return None, None
 
 
+def _parse_cd_status(b64_arg: str) -> tuple[str, int | None, int | None]:
+    """Извлекает состояние ('playing'/'paused'/'idle'), номер трека и позицию из GetLatestStatus."""
+    if not b64_arg:
+        return "idle", None, None
+    try:
+        raw = base64.b64decode(b64_arg)
+        if len(raw) >= 14:
+            state_code = raw[3]
+            cd_state = {0: "playing", 1: "paused", 2: "idle"}.get(state_code, "idle")
+            track = int(raw[9]) if raw[9] > 0 else None
+            pos_sec = int(raw[11]) * 60 + int(raw[13])
+            return cd_state, track, pos_sec
+    except Exception:
+        pass
+    return "idle", None, None
+
+
+def _parse_cd_toc(b64_arg: str) -> int | None:
+    """Извлекает общее количество треков на CD из GetTOCinfo."""
+    if not b64_arg:
+        return None
+    try:
+        raw = base64.b64decode(b64_arg)
+        if len(raw) >= 8 and raw[7] > 0:
+            return int(raw[7])
+    except Exception:
+        pass
+    return None
+
+
 class PanasonicCoordinator(DataUpdateCoordinator):
     """Координатор локального опроса и управления центром."""
 
@@ -48,7 +78,7 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             name=f"{DOMAIN}_{host}",
-            update_interval=timedelta(seconds=10),
+            update_interval=timedelta(seconds=5),
         )
         self.host = host
         self.session: aiohttp.ClientSession = async_get_clientsession(hass)
@@ -107,12 +137,13 @@ class PanasonicCoordinator(DataUpdateCoordinator):
 
             source = REVERSE_SOURCES.get(sel.get("arg", ""), "Network")
 
-            # Сканируем память FM при первом запуске или каждые 6 циклов (~1 раз в минуту), если центр включён
-            if not self._raw_presets or (pwr.get("arg") == "AQ==" and self._scan_counter % 6 == 0):
+            if not self._raw_presets or (pwr.get("arg") == "AQ==" and self._scan_counter % 12 == 0):
                 await self.async_scan_fm_presets()
             self._scan_counter += 1
 
             fm_freq, fm_rds = None, None
+            cd_state, cd_track, cd_total, cd_pos = "idle", None, None, None
+
             if source == "FM":
                 latest = await self.async_send_alljoyn("GetLatestStatus", "", False)
                 fm_freq, fm_rds = _parse_fm_info(latest.get("arg", ""))
@@ -120,6 +151,11 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                     self._rds_cache[fm_freq] = fm_rds
                 elif fm_freq and fm_freq in self._rds_cache:
                     fm_rds = self._rds_cache[fm_freq]
+            elif source == "CD":
+                latest = await self.async_send_alljoyn("GetLatestStatus", "", False)
+                cd_state, cd_track, cd_pos = _parse_cd_status(latest.get("arg", ""))
+                toc = await self.async_send_alljoyn("GetTOCinfo", "", False)
+                cd_total = _parse_cd_toc(toc.get("arg", ""))
 
             fm_options = self._build_fm_options()
             fm_preset = None
@@ -153,6 +189,10 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 "fm_rds": fm_rds,
                 "fm_options": fm_options,
                 "fm_preset": fm_preset,
+                "cd_state": cd_state,
+                "cd_track": cd_track,
+                "cd_total": cd_total,
+                "cd_pos": cd_pos,
                 "eq": eq_mode,
                 "bass": bass,
                 "treble": treble,
