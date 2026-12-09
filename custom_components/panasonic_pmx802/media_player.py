@@ -86,7 +86,7 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
                 return MediaPlayerState.PLAYING
             if cd_st == "paused":
                 return MediaPlayerState.PAUSED
-            return MediaPlayerState.IDLE
+            return MediaPlayerState.ON
         if self._dlna_entity and (dlna := self.hass.states.get(self._dlna_entity)):
             if dlna.state in ("playing", "paused", "buffering"):
                 return MediaPlayerState(dlna.state)
