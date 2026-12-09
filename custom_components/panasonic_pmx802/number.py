@@ -1,0 +1,51 @@
+"""Ползунки регулировки тембра Bass и Treble (-4..+4)."""
+from __future__ import annotations
+
+import base64
+
+from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import DOMAIN
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities([
+        PanasonicToneNumber(coordinator, entry, "bass", "Низкие (Bass)", "mdi:sine-wave"),
+        PanasonicToneNumber(coordinator, entry, "treble", "Высокие (Treble)", "mdi:waveform"),
+    ])
+
+
+class PanasonicToneNumber(CoordinatorEntity, NumberEntity):
+    """Регулятор тембра (-4..+4) с двусторонней синхронизацией."""
+
+    _attr_has_entity_name = True
+    _attr_native_min_value = -4
+    _attr_native_max_value = 4
+    _attr_native_step = 1
+    _attr_mode = NumberMode.SLIDER
+
+    def __init__(self, coordinator, entry: ConfigEntry, key: str, name: str, icon: str) -> None:
+        super().__init__(coordinator)
+        self._key = key
+        self._attr_name = name
+        self._attr_icon = icon
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}}
+
+    @property
+    def native_value(self) -> float | None:
+        return float(self.coordinator.data.get(self._key, 0))
+
+    async def async_set_native_value(self, value: float) -> None:
+        b = int(value if self._key == "bass" else self.coordinator.data.get("bass", 0)) + 4
+        t = int(value if self._key == "treble" else self.coordinator.data.get("treble", 0)) + 4
+        arg = base64.b64encode(bytes([1, b, t])).decode()
+        await self.coordinator.async_send_alljoyn("SetEqMode", arg)
+        await self.coordinator.async_request_refresh()

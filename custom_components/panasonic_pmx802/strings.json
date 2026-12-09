@@ -1,0 +1,14 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Подключение Panasonic SC-PMX802",
+        "description": "Укажите IP-адрес центра и (опционально) существующую сущность DLNA DMR для управления громкостью и треками.",
+        "data": {
+          "host": "IP-адрес центра",
+          "dlna_entity": "Сущность DLNA Media Player (например, media_player.panasonic_2)"
+        }
+      }
+    }
+  }
+}
