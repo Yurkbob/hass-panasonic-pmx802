@@ -16,13 +16,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, EQ_INDEX_MAP, PLATFORMS, REVERSE_SOURCES
+from .const import DOMAIN, EQ_INDEX_MAP, FM_PRESETS, PLATFORMS, REVERSE_SOURCES
 
 _LOGGER = logging.getLogger(__name__)
 
-
 def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
-    """Извлекает частоту (90.80MHz) и RDS-название из ответа GetLatestStatus."""
+    """Извлекает частоту (90.80MHz) и RDS-название из ответа AllJoyn."""
     if not b64_arg:
         return None, None
     try:
@@ -39,6 +38,15 @@ def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
     except Exception:
         return None, None
 
+def _match_fm_preset(freq: str | None) -> str | None:
+    """Находит название пресета из списка FM_PRESETS по текущей частоте (например 90.80MHz -> 90.8)."""
+    if not freq:
+        return None
+    short_freq = freq.replace("MHz", "")[:4]  # "90.80MHz" -> "90.8"
+    for preset_name in FM_PRESETS:
+        if short_freq in preset_name:
+            return preset_name
+    return None
 
 class PanasonicCoordinator(DataUpdateCoordinator):
     """Координатор локального опроса и управления центром."""
@@ -75,10 +83,11 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             dim = await self.async_send_alljoyn("GetDimmer", "", False)
 
             source = REVERSE_SOURCES.get(sel.get("arg", ""), "Network")
-            fm_freq, fm_rds = None, None
+            fm_freq, fm_rds, fm_preset = None, None, None
             if source == "FM":
                 latest = await self.async_send_alljoyn("GetLatestStatus", "", False)
                 fm_freq, fm_rds = _parse_fm_info(latest.get("arg", ""))
+                fm_preset = _match_fm_preset(fm_freq)
 
             eq_mode = "FLAT"
             eq_arg = eq_resp.get("arg", "")
@@ -101,6 +110,7 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 "source": source,
                 "fm_freq": fm_freq,
                 "fm_rds": fm_rds,
+                "fm_preset": fm_preset,
                 "eq": eq_mode,
                 "bass": bass,
                 "treble": treble,
@@ -111,7 +121,6 @@ class PanasonicCoordinator(DataUpdateCoordinator):
         except Exception as err:
             raise UpdateFailed(f"Ошибка связи с Panasonic PMX802: {err}") from err
 
-
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Настройка интеграции из UI."""
     coordinator = PanasonicCoordinator(hass, entry.data[CONF_HOST])
@@ -120,7 +129,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
-
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Выгрузка интеграции."""
