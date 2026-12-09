@@ -21,11 +21,12 @@ REVERSE_SOURCES = {v: k for k, v in SOURCES.items()}
 
 CD_CONTROLS = {
     "play": "AgABAA==",
+    "stop": "AgABAQ==",
     "pause": "AgABAg==",
-    "stop": "AgABAw==",
-    "next": "AgABAQ==",
-    "previous": "AgABBA==",
+    "previous": "AgABAw==",
+    "next": "AgABBA==",
 }
+
 
 EQ_MODES = ["FLAT", "HEAVY", "SOFT", "CLEAR", "VOCAL", "MANUAL"]
 EQ_PRESET_MAP = {
