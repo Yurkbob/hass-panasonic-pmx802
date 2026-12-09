@@ -4,6 +4,7 @@ DOMAIN = "panasonic_pmx802"
 PLATFORMS = ["media_player", "select", "number", "switch"]
 
 CONF_DLNA_ENTITY = "dlna_entity"
+MAX_FM_PRESETS = 30
 
 SOURCES = {
     "CD": "AgA=",
@@ -27,15 +28,3 @@ EQ_PRESET_MAP = {
     "VOCAL": "BA==",
 }
 EQ_INDEX_MAP = {0: "FLAT", 1: "HEAVY", 2: "SOFT", 3: "CLEAR", 4: "VOCAL", 5: "MANUAL"}
-
-FM_PRESETS = {
-    "1: 89.5 Kalina FM": "AgUAAQ==",
-    "2: 90.8 Relax FM": "AgUAAg==",
-    "3: 98.0 Chocolate": "AgUAAw==",
-    "4: 88.7 Humor FM": "AgUABA==",
-    "5: 89.5 FM": "AgUABQ==",
-    "6: 89.9 FM": "AgUABg==",
-    "7: 90.3 Avtoradio": "AgUABw==",
-    "8: 90.8 Relax FM": "AgUACA==",
-    "9: 91.2 Sputnik": "AgUACQ==",
-}
