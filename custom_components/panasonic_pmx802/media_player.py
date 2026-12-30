@@ -14,9 +14,10 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_DLNA_ENTITY, DOMAIN, FM_PRESETS, SOURCES
+from .const import CONF_DLNA_ENTITY, DOMAIN, SOURCES
 
-PHYSICAL_TRANSPORT_SOURCES = {"CD", "USB", "Bluetooth"}
+# Источники, управляемые напрямую через AllJoyn SetControl
+ALLJOYN_CONTROL_SOURCES = {"CD", "USB", "Bluetooth", "FM", "DAB+"}
 
 
 async def async_setup_entry(
@@ -37,7 +38,6 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
     def __init__(self, coordinator, entry: ConfigEntry, dlna_entity: str | None) -> None:
         super().__init__(coordinator)
         self._dlna_entity = dlna_entity
-        self._fm_preset_index = 0
         self._attr_unique_id = f"{entry.entry_id}_player"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
@@ -157,50 +157,43 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
 
     async def async_media_play(self) -> None:
         src = self.source or "Network"
-        if src in PHYSICAL_TRANSPORT_SOURCES:
+        if src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "play")
         elif self._dlna_entity:
             await self.hass.services.async_call("media_player", "media_play", {"entity_id": self._dlna_entity})
 
     async def async_media_pause(self) -> None:
         src = self.source or "Network"
-        if src in PHYSICAL_TRANSPORT_SOURCES:
+        if src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "pause")
         elif self._dlna_entity:
             await self.hass.services.async_call("media_player", "media_pause", {"entity_id": self._dlna_entity})
 
     async def async_media_stop(self) -> None:
         src = self.source or "Network"
-        if src in PHYSICAL_TRANSPORT_SOURCES:
+        if src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "stop")
         elif self._dlna_entity:
             await self.hass.services.async_call("media_player", "media_stop", {"entity_id": self._dlna_entity})
 
-    async def _step_fm_preset(self, step: int) -> None:
-        """Переключение FM-пресетов вперёд/назад."""
-        preset_codes = list(FM_PRESETS.values())
-        if not preset_codes:
-            return
-        self._fm_preset_index = (self._fm_preset_index + step) % len(preset_codes)
-        await self.coordinator.async_send_alljoyn("SetFavPlay", preset_codes[self._fm_preset_index])
-        await asyncio.sleep(0.5)
-        await self.coordinator.async_request_refresh()
-
     async def async_media_next_track(self) -> None:
         src = self.source or "Network"
-        if src == "FM":
-            await self._step_fm_preset(1)
-        elif src in PHYSICAL_TRANSPORT_SOURCES:
+        if src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "next")
+            if src in ("FM", "DAB+"):
+                await asyncio.sleep(0.5)
+                await self.coordinator.async_request_refresh()
         elif self._dlna_entity:
             await self.hass.services.async_call("media_player", "media_next_track", {"entity_id": self._dlna_entity})
 
     async def async_media_previous_track(self) -> None:
         src = self.source or "Network"
-        if src == "FM":
-            await self._step_fm_preset(-1)
-        elif src in PHYSICAL_TRANSPORT_SOURCES:
-            # Двойная отправка с паузой 0.35с: первый вызов сбрасывает трек на 00:00, второй переходит назад
+        if src in ("FM", "DAB+"):
+            await self.coordinator.async_send_control(src, "previous")
+            await asyncio.sleep(0.5)
+            await self.coordinator.async_request_refresh()
+        elif src in ALLJOYN_CONTROL_SOURCES:
+            # Двойной вызов 0x03 с паузой 0.35с для CD/USB/BT
             await self.coordinator.async_send_control(src, "previous")
             await asyncio.sleep(0.35)
             await self.coordinator.async_send_control(src, "previous")
