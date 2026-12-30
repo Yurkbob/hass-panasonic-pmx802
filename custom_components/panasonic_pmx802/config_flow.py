@@ -11,7 +11,14 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    TimeSelector,
+)
 
 from .const import CONF_DLNA_ENTITY, DEFAULT_FM_LABELS, DOMAIN, MAX_FM_PRESETS
 
@@ -54,7 +61,7 @@ class PanasonicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return PanasonicOptionsFlow(config_entry)
 
 class PanasonicOptionsFlow(config_entries.OptionsFlow):
-    """Настройка до 30 FM-пресетов, чтение частот из PMX-802 и авто-RDS."""
+    """Настройка ограничения громкости, 30 FM-пресетов, чтения частот и авто-RDS."""
 
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
         self._config_entry = config_entry
@@ -91,13 +98,14 @@ class PanasonicOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         if user_input is not None:
-            auto_rds = user_input.get("auto_rds_names", True)
             if user_input.pop("fetch_from_device", False):
                 fetched = await self._async_read_fm_from_device()
+                # Сохраняем уже введённые настройки громкости и авто-RDS при перерисовке формы
+                self._prefill = dict(user_input)
                 if fetched:
-                    self._prefill = {f"fm_{i}": "" for i in range(1, MAX_FM_PRESETS + 1)}
+                    for i in range(1, MAX_FM_PRESETS + 1):
+                        self._prefill[f"fm_{i}"] = ""
                     self._prefill.update(fetched)
-                    self._prefill["auto_rds_names"] = auto_rds
                 return self.async_show_form(
                     step_id="init",
                     data_schema=self._build_schema(),
@@ -116,6 +124,29 @@ class PanasonicOptionsFlow(config_entries.OptionsFlow):
             self._prefill if self._prefill is not None else self._config_entry.options
         )
         fields: dict[Any, Any] = {
+            vol.Optional(
+                "volume_limit_enabled",
+                default=source_data.get("volume_limit_enabled", False),
+            ): bool,
+            vol.Optional(
+                "volume_limit_start",
+                default=source_data.get("volume_limit_start", "23:00:00"),
+            ): TimeSelector(),
+            vol.Optional(
+                "volume_limit_end",
+                default=source_data.get("volume_limit_end", "09:00:00"),
+            ): TimeSelector(),
+            vol.Optional(
+                "volume_limit_max",
+                default=source_data.get("volume_limit_max", 12),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=1,
+                    max=50,
+                    step=1,
+                    mode=NumberSelectorMode.SLIDER,
+                )
+            ),
             vol.Optional("fetch_from_device", default=False): bool,
             vol.Optional(
                 "auto_rds_names", default=source_data.get("auto_rds_names", True)

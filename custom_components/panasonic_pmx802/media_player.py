@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import time
 import logging
 
 from homeassistant.components.media_player import (
@@ -14,13 +15,23 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
-from .const import CONF_DLNA_ENTITY, DOMAIN, FM_PRESETS, SOURCES
+from .const import CONF_DLNA_ENTITY, DOMAIN, SOURCES
 
 _LOGGER = logging.getLogger(__name__)
 
 # Источники, управляемые напрямую через AllJoyn SetControl
 ALLJOYN_CONTROL_SOURCES = {"CD", "USB", "Bluetooth", "DAB+"}
+
+
+def _parse_time_str(val: str, fallback: time) -> time:
+    """Преобразует строку 'HH:MM:SS' или 'HH:MM' в объект time."""
+    try:
+        parts = [int(p) for p in str(val).split(":")]
+        return time(parts[0], parts[1], parts[2] if len(parts) > 2 else 0)
+    except Exception:
+        return fallback
 
 
 async def async_setup_entry(
@@ -40,6 +51,7 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry, dlna_entity: str | None) -> None:
         super().__init__(coordinator)
+        self._entry = entry
         self._dlna_entity = dlna_entity
         self._attr_unique_id = f"{entry.entry_id}_player"
         self._attr_device_info = {
@@ -48,6 +60,30 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
             "manufacturer": "Panasonic",
             "model": "SC-PMX802",
         }
+
+    def _get_active_volume_limit(self) -> float | None:
+        """Возвращает максимальную громкость (0.0..1.0), если сейчас действует расписание."""
+        opts = self._entry.options
+        if not opts.get("volume_limit_enabled", False):
+            return None
+
+        start_t = _parse_time_str(opts.get("volume_limit_start", "23:00:00"), time(23, 0))
+        end_t = _parse_time_str(opts.get("volume_limit_end", "09:00:00"), time(9, 0))
+        now_t = dt_util.now().time()
+
+        if start_t <= end_t:
+            in_window = start_t <= now_t <= end_t
+        else:
+            # Переход через полночь (например, 23:00 -> 09:00)
+            in_window = now_t >= start_t or now_t <= end_t
+
+        if not in_window:
+            return None
+
+        # Шкала PMX-802: 0..50 -> в Home Assistant это 0.00..1.00 (шаг 0.02)
+        pmx_max = int(opts.get("volume_limit_max", 12))
+        pmx_max = max(1, min(50, pmx_max))
+        return round(pmx_max / 50.0, 2)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -60,6 +96,18 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
 
     @callback
     def _handle_dlna_update(self, event) -> None:
+        # Если громкость подняли с пульта или телефона выше ночного лимита — плавно ограничиваем
+        if (max_vol := self._get_active_volume_limit()) is not None:
+            new_state = event.data.get("new_state")
+            if new_state is not None:
+                cur_vol = new_state.attributes.get("volume_level")
+                if isinstance(cur_vol, (int, float)) and cur_vol > max_vol + 0.005:
+                    _LOGGER.info(
+                        "Громкость %.0f%% превышает ночной лимит %.0f%% — ограничиваем",
+                        cur_vol * 100,
+                        max_vol * 100,
+                    )
+                    self.hass.async_create_task(self.async_set_volume_level(max_vol))
         self.async_write_ha_state()
 
     @property
@@ -131,7 +179,6 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
         if self._dlna_entity and (dlna := self.hass.states.get(self._dlna_entity)):
             return dlna.attributes.get("entity_picture")
         return None
-
     async def async_turn_on(self) -> None:
         await self.coordinator.async_send_alljoyn("SetPower", "AQ==")
         await self.coordinator.async_request_refresh()
@@ -148,9 +195,15 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
 
     async def async_set_volume_level(self, volume: float) -> None:
         if self._dlna_entity:
+            if (max_vol := self._get_active_volume_limit()) is not None and volume > max_vol:
+                _LOGGER.debug(
+                    "Ограничиваем громкость с %.2f до %.2f по расписанию", volume, max_vol
+                )
+                volume = max_vol
             await self.hass.services.async_call(
                 "media_player", "volume_set", {"entity_id": self._dlna_entity, "volume_level": volume}
             )
+            self.async_write_ha_state()
 
     async def async_mute_volume(self, mute: bool) -> None:
         if self._dlna_entity:
@@ -198,7 +251,6 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
         await self.coordinator.async_send_alljoyn("SetFolderMusicPlay", preset_codes[new_idx])
         await asyncio.sleep(0.5)
         await self.coordinator.async_request_refresh()
-
 
     async def async_media_next_track(self) -> None:
         src = self.source or "Network"
