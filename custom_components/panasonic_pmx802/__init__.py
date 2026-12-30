@@ -37,15 +37,18 @@ def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
         raw = base64.b64decode(b64_arg)
         text = raw.decode("ascii", errors="ignore")
         freq_match = re.search(r"\d{2,3}\.\d{2}MHz", text)
-        freq = freq_match.group(0) if freq_match else None
-        rds = None
-        if freq_match:
-            tail = re.sub(r"[\x00-\x1f]+", " ", text[freq_match.end():]).strip()
-            if tail:
-                rds = tail
+        if not freq_match:
+            return None, None
+        freq = freq_match.group(0)
+        # Ищем печатный текст RDS после или до частоты (исключая служебные префиксы)
+        after = re.sub(r"[\x00-\x1f]+", " ", text[freq_match.end():]).strip()
+        before = re.sub(r"[\x00-\x1f]+", " ", text[:freq_match.start()]).strip()
+        # Отфильтровываем короткие мусорные байты длиной 1-2 символа
+        rds = after if len(after) >= 3 else (before if len(before) >= 3 else None)
         return freq, rds
     except Exception:
         return None, None
+
 
 
 class PanasonicCoordinator(DataUpdateCoordinator):
@@ -123,6 +126,9 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             if source == "FM":
                 latest = await self.async_send_alljoyn("GetLatestStatus", "", False)
                 fm_freq, fm_rds = _parse_fm_info(latest.get("arg", ""))
+                if not fm_rds and fm_freq and fm_freq == prev.get("fm_freq"):
+                    fm_rds = prev.get("fm_rds")
+
 
             eq_resp = await self.async_send_alljoyn("GetPresetEQ", "", False)
             snd = await self.async_send_alljoyn("GetSoundStatus", "", False)
