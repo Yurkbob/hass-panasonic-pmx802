@@ -1,0 +1,63 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Panasonic SC-PMX802",
+        "description": "Enter the IP address of your stereo system and select the linked DLNA player.",
+        "data": {
+          "host": "Device IP Address",
+          "dlna_entity": "Linked DLNA Media Player (for volume control)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This device IP address is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Panasonic SC-PMX802 Options",
+        "description": "Configure scheduled volume limits (PMX-802 scale: 0–50, where 12 = 24% in HA) and up to 30 FM station presets.",
+        "data": {
+          "volume_limit_enabled": "Enable scheduled maximum volume limit",
+          "volume_limit_start": "Volume limit start time",
+          "volume_limit_end": "Volume limit end time",
+          "volume_limit_max": "Max volume on PMX-802 scale (12 = 24% in HA)",
+          "fetch_from_device": "Fetch FM frequencies from PMX-802 memory (step 1)",
+          "auto_rds_names": "Automatically append station names from RDS on first listen",
+          "fm_1": "FM Preset 1",
+          "fm_2": "FM Preset 2",
+          "fm_3": "FM Preset 3",
+          "fm_4": "FM Preset 4",
+          "fm_5": "FM Preset 5",
+          "fm_6": "FM Preset 6",
+          "fm_7": "FM Preset 7",
+          "fm_8": "FM Preset 8",
+          "fm_9": "FM Preset 9",
+          "fm_10": "FM Preset 10",
+          "fm_11": "FM Preset 11",
+          "fm_12": "FM Preset 12",
+          "fm_13": "FM Preset 13",
+          "fm_14": "FM Preset 14",
+          "fm_15": "FM Preset 15",
+          "fm_16": "FM Preset 16",
+          "fm_17": "FM Preset 17",
+          "fm_18": "FM Preset 18",
+          "fm_19": "FM Preset 19",
+          "fm_20": "FM Preset 20",
+          "fm_21": "FM Preset 21",
+          "fm_22": "FM Preset 22",
+          "fm_23": "FM Preset 23",
+          "fm_24": "FM Preset 24",
+          "fm_25": "FM Preset 25",
+          "fm_26": "FM Preset 26",
+          "fm_27": "FM Preset 27",
+          "fm_28": "FM Preset 28",
+          "fm_29": "FM Preset 29",
+          "fm_30": "FM Preset 30"
+        }
+      }
+    }
+  }
+}
