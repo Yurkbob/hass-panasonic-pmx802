@@ -71,7 +71,7 @@ class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
 
 
 class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
-    """Выбор сохранённой FM-станции (1–9)."""
+    """Выбор сохранённой FM-станции (1–9) с автоопределением текущей частоты."""
 
     _attr_has_entity_name = True
     _attr_name = "FM Станция"
@@ -85,6 +85,23 @@ class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
+        # 1. Пытаемся определить активный пресет по реальной частоте с центра (например, "90.80MHz" -> "90.8")
+        fm_freq = self.coordinator.data.get("fm_freq")
+        if fm_freq and self.coordinator.data.get("source") == "FM":
+            try:
+                freq_num = f"{float(fm_freq.replace('MHz', '')):.1f}"
+                # Если ранее был выбран конкретный дублирующийся пресет с этой же частотой, проверяем его первым
+                idx = getattr(self.coordinator, "fm_preset_index", None)
+                if idx is not None and 0 <= idx < len(self._attr_options) and freq_num in self._attr_options[idx]:
+                    return self._attr_options[idx]
+                for i, opt in enumerate(self._attr_options):
+                    if freq_num in opt:
+                        self.coordinator.fm_preset_index = i
+                        return opt
+            except ValueError:
+                pass
+
+        # 2. Запасной вариант по сохранённому индексу
         idx = getattr(self.coordinator, "fm_preset_index", None)
         if idx is not None and 0 <= idx < len(self._attr_options):
             return self._attr_options[idx]
@@ -97,6 +114,7 @@ class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
             self.async_write_ha_state()
             await asyncio.sleep(0.5)
             await self.coordinator.async_request_refresh()
+
 
 
 class PanasonicFavSelect(CoordinatorEntity, SelectEntity):
