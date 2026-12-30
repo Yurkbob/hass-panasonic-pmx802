@@ -3,9 +3,10 @@
   "name": "Panasonic SC-PMX802",
   "codeowners": ["@Yurkbob"],
   "config_flow": true,
-  "documentation": "https://github.com/Yurkbob/hass-panasonic-pmx802",
+  "dependencies": ["dlna_dmr"],
+  "documentation": "https://github.com",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/Yurkbob/hass-panasonic-pmx802/issues",
+  "issue_tracker": "https://github.com",
   "requirements": [],
-  "version": "1.0.9"
+  "version": "1.0.10"
 }
