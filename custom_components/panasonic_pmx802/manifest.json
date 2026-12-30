@@ -7,5 +7,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/Yurkbob/hass-panasonic-pmx802/issues",
   "requirements": [],
-  "version": "1.0.6"
+  "version": "1.0.8"
 }
