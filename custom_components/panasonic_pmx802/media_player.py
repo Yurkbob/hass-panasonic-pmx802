@@ -189,8 +189,8 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
             await self.hass.services.async_call("media_player", "media_stop", {"entity_id": self._dlna_entity})
 
     async def _step_fm_preset(self, step: int) -> None:
-        """Переключение сохранённых FM-пресетов (1–9) через SetFolderMusicPlay."""
-        preset_codes = list(FM_PRESETS.values())
+        """Переключение сохранённых FM-пресетов (1–30) через SetFolderMusicPlay."""
+        preset_codes = list(self.coordinator.get_fm_presets().values())
         if not preset_codes:
             return
         new_idx = (self.coordinator.fm_preset_index + step) % len(preset_codes)
@@ -198,6 +198,7 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
         await self.coordinator.async_send_alljoyn("SetFolderMusicPlay", preset_codes[new_idx])
         await asyncio.sleep(0.5)
         await self.coordinator.async_request_refresh()
+
 
     async def async_media_next_track(self) -> None:
         src = self.source or "Network"

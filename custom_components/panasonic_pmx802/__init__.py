@@ -19,15 +19,17 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     CONTROL_ACTIONS,
+    DEFAULT_FM_LABELS,
     DOMAIN,
     EQ_INDEX_MAP,
+    MAX_FM_PRESETS,
     PLATFORMS,
     REVERSE_SOURCES,
     SOURCE_CONTROL_CONFIG,
+    build_fm_preset_code,
 )
 
 _LOGGER = logging.getLogger(__name__)
-
 
 def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
     """Извлекает частоту (90.80MHz) и RDS-название из ответа GetLatestStatus."""
@@ -47,11 +49,11 @@ def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
     except Exception:
         return None, None
 
-
 class PanasonicCoordinator(DataUpdateCoordinator):
     """Координатор локального опроса и управления центром."""
 
-    def __init__(self, hass: HomeAssistant, host: str) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        host = entry.data[CONF_HOST]
         super().__init__(
             hass,
             _LOGGER,
@@ -59,9 +61,66 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(seconds=15),
         )
         self.host = host
+        self.entry = entry
         self.session: aiohttp.ClientSession = async_get_clientsession(hass)
         self._lock = asyncio.Lock()
         self.fm_preset_index: int = 0
+
+    def get_fm_presets(self) -> dict[str, str]:
+        """Возвращает словарь заполненных FM-пресетов (1..30) с учётом настроек UI."""
+        result: dict[str, str] = {}
+        opts = self.entry.options
+        for idx in range(1, MAX_FM_PRESETS + 1):
+            default_label = DEFAULT_FM_LABELS.get(idx, "")
+            raw_val = opts[f"fm_{idx}"] if f"fm_{idx}" in opts else default_label
+            label = raw_val.strip()
+            if not label:
+                continue
+            if label in result:
+                label = f"{idx}: {label}"
+            result[label] = build_fm_preset_code(idx)
+        return result
+
+    def _try_save_rds_to_preset(self, fm_freq: str | None, fm_rds: str | None) -> None:
+        """Если включён auto_rds_names и у пресета указана только частота, дописывает RDS-имя."""
+        if not fm_freq or not fm_rds:
+            return
+        if not self.entry.options.get("auto_rds_names", True):
+            return
+
+        # Очищаем RDS от лишних пробелов и проверяем, что есть буквы
+        clean_rds = re.sub(r"\s+", " ", fm_rds).strip()
+        if len(clean_rds) < 3 or not re.search(r"[A-Za-zА-Яа-яЁё]", clean_rds):
+            return
+
+        try:
+            freq_val = float(fm_freq.replace("MHz", ""))
+        except ValueError:
+            return
+
+        freq_short = f"{freq_val:.1f}"
+        freq_full = f"{freq_val:.2f}"
+        opts = dict(self.entry.options)
+        updated = False
+
+        for idx in range(1, MAX_FM_PRESETS + 1):
+            key = f"fm_{idx}"
+            default_label = DEFAULT_FM_LABELS.get(idx, "")
+            current_label = (opts[key] if key in opts else default_label).strip()
+            if not current_label:
+                continue
+            # Проверяем совпадение частоты и что строка содержит только номер и частоту (без названия)
+            if (freq_full in current_label or freq_short in current_label) and re.fullmatch(
+                rf"(?:{idx}\s*:\s*)?\d{{2,3}}\.\d{{1,2}}\s*(?:MHz|МГц)?",
+                current_label,
+                flags=re.IGNORECASE,
+            ):
+                opts[key] = f"{idx}: {freq_full} MHz — {clean_rds}"
+                updated = True
+
+        if updated:
+            _LOGGER.info("Автосохранение RDS для FM %s MHz: %s", freq_full, clean_rds)
+            self.hass.config_entries.async_update_entry(self.entry, options=opts)
 
     async def async_send_alljoyn(self, apiname: str, arg: str = "", with_newline: bool = True) -> dict:
         """Отправка команды в мост panaext:set/alljoyn с блокировкой от наложения запросов."""
@@ -116,6 +175,8 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 fm_freq, fm_rds = _parse_fm_info(latest.get("arg", ""))
                 if not fm_rds and fm_freq and fm_freq == prev.get("fm_freq"):
                     fm_rds = prev.get("fm_rds")
+                if fm_freq and fm_rds:
+                    self._try_save_rds_to_preset(fm_freq, fm_rds)
 
             eq_resp = await self.async_send_alljoyn("GetPresetEQ", "", False)
             snd = await self.async_send_alljoyn("GetSoundStatus", "", False)
@@ -156,16 +217,19 @@ class PanasonicCoordinator(DataUpdateCoordinator):
         except Exception as err:
             raise UpdateFailed(f"Ошибка связи с Panasonic PMX802: {err}") from err
 
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Перезагружает интеграцию при изменении списка FM-станций в UI."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Настройка интеграции из UI."""
-    coordinator = PanasonicCoordinator(hass, entry.data[CONF_HOST])
+    coordinator = PanasonicCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
-
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Выгрузка интеграции."""

@@ -46,17 +46,32 @@ EQ_PRESET_MAP = {
 }
 EQ_INDEX_MAP = {0: "FLAT", 1: "HEAVY", 2: "SOFT", 3: "CLEAR", 4: "VOCAL", 5: "MANUAL"}
 
-FM_PRESETS = {
-    "1: 89.5 Kalina FM": "AgUAAQ==",
-    "2: 90.8 Relax FM": "AgUAAg==",
-    "3: 98.0 Chocolate": "AgUAAw==",
-    "4: 88.7 Humor FM": "AgUABA==",
-    "5: 89.5 FM": "AgUABQ==",
-    "6: 89.9 FM": "AgUABg==",
-    "7: 90.3 Avtoradio": "AgUABw==",
-    "8: 90.8 Relax FM": "AgUACA==",
-    "9: 91.2 Sputnik": "AgUACQ==",
+import base64
+
+MAX_FM_PRESETS = 30
+
+# Названия по умолчанию для первых 9 пресетов (10..30 пустые, пока не заполнены в настройках)
+DEFAULT_FM_LABELS = {
+    1: "1: 89.5 Kalina FM",
+    2: "2: 90.8 Relax FM",
+    3: "3: 98.0 Chocolate",
+    4: "4: 88.7 Humor FM",
+    5: "5: 89.5 FM",
+    6: "6: 89.9 FM",
+    7: "7: 90.3 Avtoradio",
+    8: "8: 90.8 Relax FM",
+    9: "9: 91.2 Sputnik",
 }
+
+def build_fm_preset_code(index: int) -> str:
+    """Генерирует Base64-код для FM-пресета 1..30 (0x02, 0x05, 0x00, index)."""
+    return base64.b64encode(bytes([0x02, 0x05, 0x00, index])).decode("ascii")
+
+# Базовый словарь для обратной совместимости (первые 9 станций)
+FM_PRESETS = {
+    label: build_fm_preset_code(idx) for idx, label in DEFAULT_FM_LABELS.items()
+}
+
 
 # Ячейки общего избранного Fav 1–9 (однобайтовые индексы 1..9 для SetFavPlay / GetFavListInfo)
 FAVORITE_PRESETS = {

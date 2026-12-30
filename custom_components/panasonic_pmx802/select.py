@@ -1,4 +1,4 @@
-"""Выпадающие списки Эквалайзера, FM-станций и Избранного (Fav 1–9)."""
+"""Выпадающие списки Эквалайзера, FM-станций (1–30) и Избранного (Fav 1–9)."""
 from __future__ import annotations
 
 import asyncio
@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, EQ_MODES, EQ_PRESET_MAP, FAVORITE_PRESETS, FM_PRESETS
+from .const import DOMAIN, EQ_MODES, EQ_PRESET_MAP, FAVORITE_PRESETS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,7 +25,6 @@ FAV_SOURCE_NAMES = {
     10: "AUX",
 }
 
-
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -35,7 +34,6 @@ async def async_setup_entry(
         PanasonicFMPresetSelect(coordinator, entry),
         PanasonicFavSelect(coordinator, entry),
     ])
-
 
 class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
     """Выбор режима эквалайзера (включая корректный возврат в MANUAL)."""
@@ -69,53 +67,51 @@ class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
         await asyncio.sleep(0.4)
         await self.coordinator.async_request_refresh()
 
-
 class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
-    """Выбор сохранённой FM-станции (1–9) с автоопределением текущей частоты."""
+    """Выбор сохранённой FM-станции (1–30) из настроек интеграции."""
 
     _attr_has_entity_name = True
     _attr_name = "FM Станция"
     _attr_icon = "mdi:radio"
-    _attr_options = list(FM_PRESETS.keys())
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_fm_preset"
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}}
+        self._presets = coordinator.get_fm_presets()
+        self._attr_options = list(self._presets.keys())
 
     @property
     def current_option(self) -> str | None:
-        # 1. Пытаемся определить активный пресет по реальной частоте с центра (например, "90.80MHz" -> "90.8")
         fm_freq = self.coordinator.data.get("fm_freq")
         if fm_freq and self.coordinator.data.get("source") == "FM":
             try:
-                freq_num = f"{float(fm_freq.replace('MHz', '')):.1f}"
-                # Если ранее был выбран конкретный дублирующийся пресет с этой же частотой, проверяем его первым
+                freq_val = float(fm_freq.replace("MHz", ""))
+                freq_full = f"{freq_val:.2f}"
+                freq_short = f"{freq_val:.1f}"
                 idx = getattr(self.coordinator, "fm_preset_index", None)
-                if idx is not None and 0 <= idx < len(self._attr_options) and freq_num in self._attr_options[idx]:
-                    return self._attr_options[idx]
+                if idx is not None and 0 <= idx < len(self._attr_options):
+                    if freq_full in self._attr_options[idx] or freq_short in self._attr_options[idx]:
+                        return self._attr_options[idx]
                 for i, opt in enumerate(self._attr_options):
-                    if freq_num in opt:
+                    if freq_full in opt or freq_short in opt:
                         self.coordinator.fm_preset_index = i
                         return opt
             except ValueError:
                 pass
 
-        # 2. Запасной вариант по сохранённому индексу
         idx = getattr(self.coordinator, "fm_preset_index", None)
         if idx is not None and 0 <= idx < len(self._attr_options):
             return self._attr_options[idx]
         return None
 
     async def async_select_option(self, option: str) -> None:
-        if code := FM_PRESETS.get(option):
+        if code := self._presets.get(option):
             self.coordinator.fm_preset_index = self._attr_options.index(option)
             await self.coordinator.async_send_alljoyn("SetFolderMusicPlay", code)
             self.async_write_ha_state()
             await asyncio.sleep(0.5)
             await self.coordinator.async_request_refresh()
-
-
 
 class PanasonicFavSelect(CoordinatorEntity, SelectEntity):
     """Выбор ячейки общего избранного Fav 1–9 с точным сопоставлением индексов."""
@@ -167,7 +163,7 @@ class PanasonicFavSelect(CoordinatorEntity, SelectEntity):
         except Exception as err:
             _LOGGER.debug("Ошибка чтения favoritesList: %s", err)
 
-        fm_labels = list(FM_PRESETS.keys())
+        fm_labels = list(self.coordinator.get_fm_presets().keys())
         new_options: list[str] = []
         any_resolved = False
 
