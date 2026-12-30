@@ -1,4 +1,4 @@
-"""Переключатели D.Bass, Surround и Dimmer."""
+"""Переключатели D.Bass, Surround, Dimmer и High-Res Re-Master."""
 from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
@@ -18,6 +18,7 @@ async def async_setup_entry(
         PanasonicAllJoynSwitch(coordinator, entry, "dbass", "SetDBass", "D.Bass", "mdi:speaker-wireless"),
         PanasonicAllJoynSwitch(coordinator, entry, "surround", "SetSurround", "Surround", "mdi:surround-sound"),
         PanasonicAllJoynSwitch(coordinator, entry, "dimmer", "SetDimmer", "Dimmer (Экран)", "mdi:brightness-6"),
+        PanasonicAllJoynSwitch(coordinator, entry, "remaster", "SetRemaster", "High-Res Re-Master", "mdi:waveform"),
     ])
 
 
@@ -41,8 +42,12 @@ class PanasonicAllJoynSwitch(CoordinatorEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs) -> None:
         await self.coordinator.async_send_alljoyn(self._cmd, "AQ==")
+        self.coordinator.data[self._key] = True
+        self.async_write_ha_state()
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs) -> None:
         await self.coordinator.async_send_alljoyn(self._cmd, "AA==")
+        self.coordinator.data[self._key] = False
+        self.async_write_ha_state()
         await self.coordinator.async_request_refresh()
