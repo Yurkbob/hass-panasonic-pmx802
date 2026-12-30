@@ -1,6 +1,7 @@
 """Ползунки регулировки тембра Bass и Treble (-4..+4)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 
 from homeassistant.components.number import NumberEntity, NumberMode
@@ -26,9 +27,9 @@ class PanasonicToneNumber(CoordinatorEntity, NumberEntity):
     """Регулятор тембра (-4..+4) с двусторонней синхронизацией."""
 
     _attr_has_entity_name = True
-    _attr_native_min_value = -4
-    _attr_native_max_value = 4
-    _attr_native_step = 1
+    _attr_native_min_value = -4.0
+    _attr_native_max_value = 4.0
+    _attr_native_step = 1.0
     _attr_mode = NumberMode.SLIDER
 
     def __init__(self, coordinator, entry: ConfigEntry, key: str, name: str, icon: str) -> None:
@@ -41,11 +42,19 @@ class PanasonicToneNumber(CoordinatorEntity, NumberEntity):
 
     @property
     def native_value(self) -> float | None:
-        return float(self.coordinator.data.get(self._key, 0))
+        val = self.coordinator.data.get(self._key, 0)
+        return float(val) if val is not None else 0.0
 
     async def async_set_native_value(self, value: float) -> None:
-        b = int(value if self._key == "bass" else self.coordinator.data.get("bass", 0)) + 4
-        t = int(value if self._key == "treble" else self.coordinator.data.get("treble", 0)) + 4
+        new_val = int(round(value))
+        self.coordinator.data[self._key] = new_val
+        self.coordinator.data["eq"] = "MANUAL"
+        self.async_write_ha_state()
+
+        b = int(self.coordinator.data.get("bass", 0)) + 4
+        t = int(self.coordinator.data.get("treble", 0)) + 4
         arg = base64.b64encode(bytes([1, b, t])).decode()
         await self.coordinator.async_send_alljoyn("SetEqMode", arg)
+
+        await asyncio.sleep(0.4)
         await self.coordinator.async_request_refresh()
