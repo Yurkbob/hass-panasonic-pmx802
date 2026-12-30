@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from homeassistant.components.media_player import (
     MediaPlayerEntity,
@@ -15,6 +16,8 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_DLNA_ENTITY, DOMAIN, SOURCES
+
+_LOGGER = logging.getLogger(__name__)
 
 # Источники, управляемые напрямую через AllJoyn SetControl
 ALLJOYN_CONTROL_SOURCES = {"CD", "USB", "Bluetooth", "FM", "DAB+"}
@@ -155,6 +158,17 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
                 "media_player", "volume_mute", {"entity_id": self._dlna_entity, "is_volume_muted": mute}
             )
 
+    async def async_media_play_pause(self) -> None:
+        """Явная обработка кнопки Play/Pause из кастомной карточки."""
+        src = self.source or "Network"
+        _LOGGER.debug("PMX802 media_play_pause для источника: %s", src)
+        if src in ALLJOYN_CONTROL_SOURCES:
+            await self.coordinator.async_send_control(src, "play")
+        elif self._dlna_entity:
+            await self.hass.services.async_call(
+                "media_player", "media_play_pause", {"entity_id": self._dlna_entity}
+            )
+
     async def async_media_play(self) -> None:
         src = self.source or "Network"
         if src in ALLJOYN_CONTROL_SOURCES:
@@ -178,6 +192,7 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
 
     async def async_media_next_track(self) -> None:
         src = self.source or "Network"
+        _LOGGER.debug("PMX802 media_next_track для источника: %s", src)
         if src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "next")
             if src in ("FM", "DAB+"):
@@ -188,15 +203,12 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
 
     async def async_media_previous_track(self) -> None:
         src = self.source or "Network"
-        if src in ("FM", "DAB+"):
+        _LOGGER.debug("PMX802 media_previous_track для источника: %s", src)
+        if src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "previous")
-            await asyncio.sleep(0.5)
-            await self.coordinator.async_request_refresh()
-        elif src in ALLJOYN_CONTROL_SOURCES:
-            # Двойной вызов 0x03 с паузой 0.35с для CD/USB/BT
-            await self.coordinator.async_send_control(src, "previous")
-            await asyncio.sleep(0.35)
-            await self.coordinator.async_send_control(src, "previous")
+            if src in ("FM", "DAB+"):
+                await asyncio.sleep(0.5)
+                await self.coordinator.async_request_refresh()
         elif self._dlna_entity:
             await self.hass.services.async_call(
                 "media_player", "media_previous_track", {"entity_id": self._dlna_entity}
