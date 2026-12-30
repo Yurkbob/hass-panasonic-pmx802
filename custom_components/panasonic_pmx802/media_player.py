@@ -15,12 +15,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_DLNA_ENTITY, DOMAIN, SOURCES
+from .const import CONF_DLNA_ENTITY, DOMAIN, FM_PRESETS, SOURCES
 
 _LOGGER = logging.getLogger(__name__)
 
 # Источники, управляемые напрямую через AllJoyn SetControl
-ALLJOYN_CONTROL_SOURCES = {"CD", "USB", "Bluetooth", "FM", "DAB+"}
+ALLJOYN_CONTROL_SOURCES = {"CD", "USB", "Bluetooth", "DAB+"}
 
 
 async def async_setup_entry(
@@ -159,9 +159,7 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
             )
 
     async def async_media_play_pause(self) -> None:
-        """Явная обработка кнопки Play/Pause из кастомной карточки."""
         src = self.source or "Network"
-        _LOGGER.debug("PMX802 media_play_pause для источника: %s", src)
         if src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "play")
         elif self._dlna_entity:
@@ -190,25 +188,32 @@ class PanasonicPMX802Player(CoordinatorEntity, MediaPlayerEntity):
         elif self._dlna_entity:
             await self.hass.services.async_call("media_player", "media_stop", {"entity_id": self._dlna_entity})
 
+    async def _step_fm_preset(self, step: int) -> None:
+        """Переключение сохранённых FM-пресетов (1–9) через SetFolderMusicPlay."""
+        preset_codes = list(FM_PRESETS.values())
+        if not preset_codes:
+            return
+        new_idx = (self.coordinator.fm_preset_index + step) % len(preset_codes)
+        self.coordinator.fm_preset_index = new_idx
+        await self.coordinator.async_send_alljoyn("SetFolderMusicPlay", preset_codes[new_idx])
+        await asyncio.sleep(0.5)
+        await self.coordinator.async_request_refresh()
+
     async def async_media_next_track(self) -> None:
         src = self.source or "Network"
-        _LOGGER.debug("PMX802 media_next_track для источника: %s", src)
-        if src in ALLJOYN_CONTROL_SOURCES:
+        if src == "FM":
+            await self._step_fm_preset(1)
+        elif src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "next")
-            if src in ("FM", "DAB+"):
-                await asyncio.sleep(0.5)
-                await self.coordinator.async_request_refresh()
         elif self._dlna_entity:
             await self.hass.services.async_call("media_player", "media_next_track", {"entity_id": self._dlna_entity})
 
     async def async_media_previous_track(self) -> None:
         src = self.source or "Network"
-        _LOGGER.debug("PMX802 media_previous_track для источника: %s", src)
-        if src in ALLJOYN_CONTROL_SOURCES:
+        if src == "FM":
+            await self._step_fm_preset(-1)
+        elif src in ALLJOYN_CONTROL_SOURCES:
             await self.coordinator.async_send_control(src, "previous")
-            if src in ("FM", "DAB+"):
-                await asyncio.sleep(0.5)
-                await self.coordinator.async_request_refresh()
         elif self._dlna_entity:
             await self.hass.services.async_call(
                 "media_player", "media_previous_track", {"entity_id": self._dlna_entity}
