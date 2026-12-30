@@ -1,16 +1,29 @@
-"""Выпадающие списки Эквалайзера и FM-станций."""
+"""Выпадающие списки Эквалайзера, FM-станций и Избранного (Fav 1–9)."""
 from __future__ import annotations
 
 import asyncio
 import base64
+import json
+import logging
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, EQ_MODES, EQ_PRESET_MAP
+from .const import DOMAIN, EQ_MODES, EQ_PRESET_MAP, FAVORITE_PRESETS, FM_PRESETS
+
+_LOGGER = logging.getLogger(__name__)
+
+FAV_SOURCE_NAMES = {
+    2: "DAB+",
+    4: "CD",
+    5: "USB",
+    6: "Bluetooth",
+    8: "Optical",
+    10: "AUX",
+}
 
 
 async def async_setup_entry(
@@ -20,6 +33,7 @@ async def async_setup_entry(
     async_add_entities([
         PanasonicEQSelect(coordinator, entry),
         PanasonicFMPresetSelect(coordinator, entry),
+        PanasonicFavSelect(coordinator, entry),
     ])
 
 
@@ -57,42 +71,135 @@ class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
 
 
 class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
-    """Динамический список FM-станций (1–30) из памяти PMX802."""
+    """Выбор сохранённой FM-станции (1–9)."""
 
     _attr_has_entity_name = True
     _attr_name = "FM Станция"
     _attr_icon = "mdi:radio"
+    _attr_options = list(FM_PRESETS.keys())
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_fm_preset"
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}}
-        self._current: str | None = None
-
-    @property
-    def options(self) -> list[str]:
-        fm_opts = self.coordinator.data.get("fm_options", {})
-        return list(fm_opts.keys()) if fm_opts else ["Нет сохранённых станций"]
 
     @property
     def current_option(self) -> str | None:
-        preset = self.coordinator.data.get("fm_preset")
-        if preset and preset in self.options:
-            return preset
-        if self._current and self._current in self.options:
-            return self._current
+        idx = getattr(self.coordinator, "fm_preset_index", None)
+        if idx is not None and 0 <= idx < len(self._attr_options):
+            return self._attr_options[idx]
         return None
 
     async def async_select_option(self, option: str) -> None:
-        fm_opts = self.coordinator.data.get("fm_options", {})
-        if code := fm_opts.get(option):
-            self._current = option
-            # Если центр не в режиме FM — сначала переключаем на FM
-            if self.coordinator.data.get("source") != "FM":
-                await self.coordinator.async_send_alljoyn("SetSelector", "AgU=")
-                await asyncio.sleep(0.5)
+        if code := FM_PRESETS.get(option):
+            self.coordinator.fm_preset_index = self._attr_options.index(option)
             await self.coordinator.async_send_alljoyn("SetFolderMusicPlay", code)
             self.async_write_ha_state()
-            # Ждём ~2.5 сек, пока тюнер поймает RDS-название, и обновляем список
-            await asyncio.sleep(2.5)
+            await asyncio.sleep(0.5)
+            await self.coordinator.async_request_refresh()
+
+
+class PanasonicFavSelect(CoordinatorEntity, SelectEntity):
+    """Выбор ячейки общего избранного Fav 1–9 с точным сопоставлением индексов."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Избранное Fav"
+    _attr_icon = "mdi:star-outline"
+
+    def __init__(self, coordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_fav_preset"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}}
+        self._default_labels = list(FAVORITE_PRESETS.keys())
+        self._codes = list(FAVORITE_PRESETS.values())
+        self._attr_options = list(self._default_labels)
+        self._current_index: int | None = None
+        self._names_loaded = False
+        self._loading_task: asyncio.Task | None = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._schedule_load_names()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        if not self._names_loaded:
+            self._schedule_load_names()
+        super()._handle_coordinator_update()
+
+    def _schedule_load_names(self) -> None:
+        if self._loading_task is None or self._loading_task.done():
+            self._loading_task = self.hass.async_create_task(self._async_fetch_fav_names())
+
+    async def _async_fetch_fav_names(self) -> None:
+        """Сопоставляет GetFavListInfo (тип + id) со списком settings:/contentsmanager/favoritesList."""
+        titles: dict[int, str] = {}
+        url = f"http://{self.coordinator.host}/api/getData?path=settings:/contentsmanager/favoritesList&roles=value"
+        try:
+            async with self.coordinator.session.get(url, timeout=4) as resp:
+                if resp.status == 200:
+                    data = json.loads(await resp.text())
+                    if isinstance(data, list) and data:
+                        contents = data[0].get("favoritesList", {}).get("contents", [])
+                        for item in contents:
+                            fav_id = item.get("id")
+                            title = item.get("title", "").strip()
+                            if isinstance(fav_id, int) and title:
+                                titles[fav_id] = title
+        except Exception as err:
+            _LOGGER.debug("Ошибка чтения favoritesList: %s", err)
+
+        fm_labels = list(FM_PRESETS.keys())
+        new_options: list[str] = []
+        any_resolved = False
+
+        for idx, b64_code in enumerate(self._codes, start=1):
+            label = self._default_labels[idx - 1]
+            try:
+                resp = await self.coordinator.async_send_alljoyn("GetFavListInfo", b64_code, with_newline=False)
+                raw = base64.b64decode(resp.get("arg", ""))
+                if len(raw) >= 2:
+                    src_type = raw[1]
+                    item_id = raw[2] if len(raw) >= 3 else 0
+                    if src_type == 0:
+                        label = f"{idx}: (Пусто)"
+                        any_resolved = True
+                    elif src_type == 1 and 1 <= item_id <= len(fm_labels):
+                        fm_title = fm_labels[item_id - 1].split(": ", 1)[-1]
+                        label = f"{idx}: FM — {fm_title}"
+                        any_resolved = True
+                    elif src_type in (7, 9) and item_id in titles:
+                        label = f"{idx}: {titles[item_id]}"
+                        any_resolved = True
+                    elif idx in titles:
+                        label = f"{idx}: {titles[idx]}"
+                        any_resolved = True
+                    elif src_name := FAV_SOURCE_NAMES.get(src_type):
+                        label = f"{idx}: {src_name}"
+                        any_resolved = True
+            except Exception:
+                if idx in titles:
+                    label = f"{idx}: {titles[idx]}"
+                    any_resolved = True
+
+            new_options.append(label)
+
+        if any_resolved:
+            self._names_loaded = True
+            self._attr_options = new_options
+            self.async_write_ha_state()
+
+    @property
+    def current_option(self) -> str | None:
+        if self._current_index is not None and 0 <= self._current_index < len(self._attr_options):
+            return self._attr_options[self._current_index]
+        return None
+
+    async def async_select_option(self, option: str) -> None:
+        if option in self._attr_options:
+            idx = self._attr_options.index(option)
+            self._current_index = idx
+            await self.coordinator.async_send_alljoyn("SetFavPlay", self._codes[idx])
+            self.async_write_ha_state()
+            await asyncio.sleep(0.5)
             await self.coordinator.async_request_refresh()
