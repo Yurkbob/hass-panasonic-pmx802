@@ -23,7 +23,7 @@ from .const import (
     EQ_INDEX_MAP,
     PLATFORMS,
     REVERSE_SOURCES,
-    SOURCE_CONTROL_BYTES,
+    SOURCE_CONTROL_CONFIG,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,15 +40,12 @@ def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
         if not freq_match:
             return None, None
         freq = freq_match.group(0)
-        # Ищем печатный текст RDS после или до частоты (исключая служебные префиксы)
         after = re.sub(r"[\x00-\x1f]+", " ", text[freq_match.end():]).strip()
         before = re.sub(r"[\x00-\x1f]+", " ", text[:freq_match.start()]).strip()
-        # Отфильтровываем короткие мусорные байты длиной 1-2 символа
         rds = after if len(after) >= 3 else (before if len(before) >= 3 else None)
         return freq, rds
     except Exception:
         return None, None
-
 
 
 class PanasonicCoordinator(DataUpdateCoordinator):
@@ -64,6 +61,7 @@ class PanasonicCoordinator(DataUpdateCoordinator):
         self.host = host
         self.session: aiohttp.ClientSession = async_get_clientsession(hass)
         self._lock = asyncio.Lock()
+        self.fm_preset_index: int = 0
 
     async def async_send_alljoyn(self, apiname: str, arg: str = "", with_newline: bool = True) -> dict:
         """Отправка команды в мост panaext:set/alljoyn с блокировкой от наложения запросов."""
@@ -77,17 +75,18 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 return json.loads(text)
 
     async def async_send_control(self, source_name: str, action_name: str) -> bool:
-        """Отправка команды транспорта SetControl (play, pause, stop, next, previous)."""
-        src_byte = SOURCE_CONTROL_BYTES.get(source_name)
+        """Отправка команды транспорта SetControl (0x02, src_byte, media_slot, action_byte)."""
+        cfg = SOURCE_CONTROL_CONFIG.get(source_name)
         act_byte = CONTROL_ACTIONS.get(action_name)
-        if src_byte is None or act_byte is None:
+        if cfg is None or act_byte is None:
             return False
-        payload = base64.b64encode(bytes([0x02, src_byte, 0x00, act_byte])).decode("ascii")
+        src_byte, media_slot = cfg
+        payload = base64.b64encode(bytes([0x02, src_byte, media_slot, act_byte])).decode("ascii")
         resp = await self.async_send_alljoyn("SetControl", payload, with_newline=True)
         return resp.get("result", 0) == 0
 
     async def _async_update_data(self) -> dict:
-        """Щадящий сбор статусов (не перегружает MCU при выключенном центре и при Cast)."""
+        """Сбор статусов центра (в Standby опрашивается только питание)."""
         prev = self.data or {
             "power": False,
             "source": "Network",
@@ -99,28 +98,17 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             "dbass": False,
             "surround": False,
             "dimmer": False,
+            "remaster": False,
         }
         try:
             pwr = await self.async_send_alljoyn("GetPower", "", False)
             is_on = pwr.get("arg") == "AQ=="
 
-            # Если центр в Standby — не опрашиваем звуковые регистры
             if not is_on:
                 return {**prev, "power": False}
 
             sel = await self.async_send_alljoyn("GetSelector", "", False)
             source = REVERSE_SOURCES.get(sel.get("arg", ""), "Network")
-
-            # В режиме Network (Chromecast / DLNA) не забиваем шину опросом DSP,
-            # чтобы не мешать инициализации и буферизации аудиопотока Cast
-            if source == "Network":
-                return {
-                    **prev,
-                    "power": True,
-                    "source": source,
-                    "fm_freq": None,
-                    "fm_rds": None,
-                }
 
             fm_freq, fm_rds = None, None
             if source == "FM":
@@ -129,12 +117,12 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 if not fm_rds and fm_freq and fm_freq == prev.get("fm_freq"):
                     fm_rds = prev.get("fm_rds")
 
-
             eq_resp = await self.async_send_alljoyn("GetPresetEQ", "", False)
             snd = await self.async_send_alljoyn("GetSoundStatus", "", False)
             dbass = await self.async_send_alljoyn("GetDBass", "", False)
             surr = await self.async_send_alljoyn("GetSurround", "", False)
             dim = await self.async_send_alljoyn("GetDimmer", "", False)
+            remaster = await self.async_send_alljoyn("GetRemaster", "", False)
 
             eq_mode = prev.get("eq", "FLAT")
             eq_arg = eq_resp.get("arg", "")
@@ -163,6 +151,7 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 "dbass": dbass.get("arg") == "AQ==",
                 "surround": surr.get("arg") == "AQ==",
                 "dimmer": dim.get("arg") == "AQ==",
+                "remaster": remaster.get("arg") == "AQ==",
             }
         except Exception as err:
             raise UpdateFailed(f"Ошибка связи с Panasonic PMX802: {err}") from err
