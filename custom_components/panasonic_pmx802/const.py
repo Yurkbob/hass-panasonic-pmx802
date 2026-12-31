@@ -1,4 +1,5 @@
 """Константы интеграции Panasonic SC-PMX802."""
+import base64
 
 DOMAIN = "panasonic_pmx802"
 PLATFORMS = ["media_player", "select", "number", "switch"]
@@ -46,42 +47,38 @@ EQ_PRESET_MAP = {
 }
 EQ_INDEX_MAP = {0: "FLAT", 1: "HEAVY", 2: "SOFT", 3: "CLEAR", 4: "VOCAL", 5: "MANUAL"}
 
-import base64
-
 MAX_FM_PRESETS = 30
 
-# Названия по умолчанию для первых 9 пресетов (10..30 пустые, пока не заполнены в настройках)
+# Нейтральные подписи по умолчанию для первых 9 FM-пресетов
 DEFAULT_FM_LABELS = {
-    1: "1: 89.5 Kalina FM",
-    2: "2: 90.8 Relax FM",
-    3: "3: 98.0 Chocolate",
-    4: "4: 88.7 Humor FM",
-    5: "5: 89.5 FM",
-    6: "6: 89.9 FM",
-    7: "7: 90.3 Avtoradio",
-    8: "8: 90.8 Relax FM",
-    9: "9: 91.2 Sputnik",
+    1: "1: FM 1",
+    2: "2: FM 2",
+    3: "3: FM 3",
+    4: "4: FM 4",
+    5: "5: FM 5",
+    6: "6: FM 6",
+    7: "7: FM 7",
+    8: "8: FM 8",
+    9: "9: FM 9",
 }
 
 def build_fm_preset_code(index: int) -> str:
     """Генерирует Base64-код для FM-пресета 1..30 (0x02, 0x05, 0x00, index)."""
     return base64.b64encode(bytes([0x02, 0x05, 0x00, index])).decode("ascii")
 
-# Базовый словарь для обратной совместимости (первые 9 станций)
 FM_PRESETS = {
     label: build_fm_preset_code(idx) for idx, label in DEFAULT_FM_LABELS.items()
 }
 
-
 # Ячейки общего избранного Fav 1–9 (однобайтовые индексы 1..9 для SetFavPlay / GetFavListInfo)
 FAVORITE_PRESETS = {
-    "1: Избранное 1": "AQ==",
-    "2: Избранное 2": "Ag==",
-    "3: Избранное 3": "Aw==",
-    "4: Избранное 4": "BA==",
-    "5: Избранное 5": "BQ==",
-    "6: Избранное 6": "Bg==",
-    "7: Избранное 7": "Bw==",
-    "8: Избранное 8": "CA==",
-    "9: Избранное 9": "CQ==",
+    "1: Favorite 1": "AQ==",
+    "2: Favorite 2": "Ag==",
+    "3: Favorite 3": "Aw==",
+    "4: Favorite 4": "BA==",
+    "5: Favorite 5": "BQ==",
+    "6: Favorite 6": "Bg==",
+    "7: Favorite 7": "Bw==",
+    "8: Favorite 8": "CA==",
+    "9: Favorite 9": "CQ==",
 }
