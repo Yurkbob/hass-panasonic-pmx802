@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import re
 from typing import Any
+from urllib.parse import quote
 import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
@@ -24,8 +27,23 @@ from .const import CONF_DLNA_ENTITY, DEFAULT_FM_LABELS, DOMAIN, MAX_FM_PRESETS
 
 _LOGGER = logging.getLogger(__name__)
 
+async def _async_validate_connection(hass: HomeAssistant, host: str) -> bool:
+    """Проверяет доступность Panasonic PMX-802 по указанному IP через GetPower."""
+    session = async_get_clientsession(hass)
+    val_json = json.dumps({"apiname": "GetPower", "arg": ""}, separators=(",", ":"))
+    url = f"http://{host}/api/setData?path=panaext:set/alljoyn&roles=activate&value={quote(val_json, safe='')}"
+    try:
+        async with session.get(url, timeout=5) as resp:
+            if resp.status != 200:
+                return False
+            data = json.loads(await resp.text())
+            return isinstance(data, dict) and "result" in data
+    except Exception as err:
+        _LOGGER.debug("Ошибка проверки подключения к %s: %s", host, err)
+        return False
+
 class PanasonicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Первичная настройка интеграции."""
+    """Первичная настройка интеграции с проверкой подключения."""
 
     VERSION = 1
 
@@ -35,12 +53,18 @@ class PanasonicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            await self.async_set_unique_id(user_input[CONF_HOST])
+            host = user_input[CONF_HOST].strip()
+            user_input[CONF_HOST] = host
+
+            await self.async_set_unique_id(host)
             self._abort_if_unique_id_configured()
-            return self.async_create_entry(
-                title=f"Panasonic SC-PMX802 ({user_input[CONF_HOST]})",
-                data=user_input,
-            )
+
+            if await _async_validate_connection(self.hass, host):
+                return self.async_create_entry(
+                    title=f"Panasonic SC-PMX802 ({host})",
+                    data=user_input,
+                )
+            errors["base"] = "cannot_connect"
 
         schema = vol.Schema(
             {
@@ -100,7 +124,6 @@ class PanasonicOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             if user_input.pop("fetch_from_device", False):
                 fetched = await self._async_read_fm_from_device()
-                # Сохраняем уже введённые настройки громкости и авто-RDS при перерисовке формы
                 self._prefill = dict(user_input)
                 if fetched:
                     for i in range(1, MAX_FM_PRESETS + 1):
