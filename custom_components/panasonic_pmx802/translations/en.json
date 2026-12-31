@@ -10,6 +10,9 @@
         }
       }
     },
+    "error": {
+      "cannot_connect": "Failed to connect to Panasonic SC-PMX802. Please check the IP address and ensure Network Standby is enabled."
+    },
     "abort": {
       "already_configured": "This device IP address is already configured."
     }
