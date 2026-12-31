@@ -10,6 +10,9 @@
         }
       }
     },
+    "error": {
+      "cannot_connect": "Не удалось подключиться к Panasonic SC-PMX802. Проверьте IP-адрес и убедитесь, что центр включён в сеть (Network Standby = ON)."
+    },
     "abort": {
       "already_configured": "Устройство с таким IP-адресом уже настроено."
     }
