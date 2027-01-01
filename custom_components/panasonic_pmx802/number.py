@@ -7,11 +7,11 @@ import base64
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
@@ -21,7 +21,6 @@ async def async_setup_entry(
         PanasonicToneNumber(coordinator, entry, "bass", "Низкие (Bass)", "mdi:sine-wave"),
         PanasonicToneNumber(coordinator, entry, "treble", "Высокие (Treble)", "mdi:waveform"),
     ])
-
 
 class PanasonicToneNumber(CoordinatorEntity, NumberEntity):
     """Регулятор тембра (-4..+4) с двусторонней синхронизацией."""
@@ -42,17 +41,25 @@ class PanasonicToneNumber(CoordinatorEntity, NumberEntity):
 
     @property
     def native_value(self) -> float | None:
-        val = self.coordinator.data.get(self._key, 0)
-        return float(val) if val is not None else 0.0
+        val = self.coordinator.data.get(self._key)
+        return float(val) if val is not None else None
 
     async def async_set_native_value(self, value: float) -> None:
+        if (
+            self.coordinator.data.get("bass") is None
+            or self.coordinator.data.get("treble") is None
+        ):
+            raise HomeAssistantError(
+                "Bass and treble values have not been read from the device yet. Turn on the stereo first."
+            )
+
         new_val = int(round(value))
         self.coordinator.data[self._key] = new_val
         self.coordinator.data["eq"] = "MANUAL"
         self.async_write_ha_state()
 
-        b = int(self.coordinator.data.get("bass", 0)) + 4
-        t = int(self.coordinator.data.get("treble", 0)) + 4
+        b = int(self.coordinator.data["bass"]) + 4
+        t = int(self.coordinator.data["treble"]) + 4
         arg = base64.b64encode(bytes([1, b, t])).decode()
         await self.coordinator.async_send_alljoyn("SetEqMode", arg)
 
