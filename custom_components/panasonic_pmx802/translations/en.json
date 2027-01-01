@@ -17,6 +17,12 @@
       "already_configured": "This device IP address is already configured."
     }
   },
+    "exceptions": {
+    "tone_not_ready": {
+      "message": "Bass and treble values have not been read from the device yet. Turn on the stereo first."
+    }
+  }
+
   "options": {
     "step": {
       "init": {
