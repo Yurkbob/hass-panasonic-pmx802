@@ -9,6 +9,7 @@ import logging
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -54,8 +55,14 @@ class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         if option == "MANUAL":
-            b = int(self.coordinator.data.get("bass", 0)) + 4
-            t = int(self.coordinator.data.get("treble", 0)) + 4
+            raw_bass = self.coordinator.data.get("bass")
+            raw_treble = self.coordinator.data.get("treble")
+            if raw_bass is None or raw_treble is None:
+                raise HomeAssistantError(
+                    "Cannot switch to MANUAL EQ before bass and treble values are read from the device."
+                )
+            b = int(raw_bass) + 4
+            t = int(raw_treble) + 4
             arg = base64.b64encode(bytes([1, b, t])).decode()
             await self.coordinator.async_send_alljoyn("SetEqMode", arg)
         else:
