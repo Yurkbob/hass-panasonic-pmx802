@@ -45,13 +45,14 @@ class PanasonicToneNumber(CoordinatorEntity, NumberEntity):
         return float(val) if val is not None else None
 
     async def async_set_native_value(self, value: float) -> None:
-        if (
-            self.coordinator.data.get("bass") is None
-            or self.coordinator.data.get("treble") is None
-        ):
-            raise HomeAssistantError(
-                "Bass and treble values have not been read from the device yet. Turn on the stereo first."
-            )
+      if (
+          self.coordinator.data.get("bass") is None
+          or self.coordinator.data.get("treble") is None
+      ):
+          raise HomeAssistantError(
+              translation_domain=DOMAIN,
+              translation_key="tone_not_ready",
+          )
 
         new_val = int(round(value))
         self.coordinator.data[self._key] = new_val
