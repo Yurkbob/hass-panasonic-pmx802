@@ -88,7 +88,6 @@ class PanasonicCoordinator(DataUpdateCoordinator):
         if not self.entry.options.get("auto_rds_names", True):
             return
 
-        # Очищаем RDS от лишних пробелов и проверяем, что есть буквы
         clean_rds = re.sub(r"\s+", " ", fm_rds).strip()
         if len(clean_rds) < 3 or not re.search(r"[A-Za-zА-Яа-яЁё]", clean_rds):
             return
@@ -109,7 +108,6 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             current_label = (opts[key] if key in opts else default_label).strip()
             if not current_label:
                 continue
-            # Проверяем совпадение частоты и что строка содержит только номер и частоту (без названия)
             if (freq_full in current_label or freq_short in current_label) and re.fullmatch(
                 rf"(?:{idx}\s*:\s*)?\d{{2,3}}\.\d{{1,2}}\s*(?:MHz|МГц)?",
                 current_label,
@@ -152,8 +150,8 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             "fm_freq": None,
             "fm_rds": None,
             "eq": "FLAT",
-            "bass": 0,
-            "treble": 0,
+            "bass": None,
+            "treble": None,
             "dbass": False,
             "surround": False,
             "dimmer": False,
@@ -192,8 +190,8 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 if len(eq_raw) >= 1:
                     eq_mode = EQ_INDEX_MAP.get(eq_raw[0], "FLAT")
 
-            bass = prev.get("bass", 0)
-            treble = prev.get("treble", 0)
+            bass = prev.get("bass")
+            treble = prev.get("treble")
             snd_arg = snd.get("arg", "")
             if snd_arg:
                 raw = base64.b64decode(snd_arg)
@@ -218,7 +216,7 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"Ошибка связи с Panasonic PMX802: {err}") from err
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Перезагружает интеграцию при изменении списка FM-станций в UI."""
+    """Перезагружает интеграцию при изменении настроек в UI."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
