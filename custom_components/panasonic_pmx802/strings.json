@@ -17,6 +17,12 @@
       "already_configured": "Устройство с таким IP-адресом уже настроено."
     }
   },
+    "exceptions": {
+    "tone_not_ready": {
+      "message": "Значения тембра (Bass и Treble) ещё не считаны с устройства. Сначала включите музыкальный центр."
+    }
+  }
+
   "options": {
     "step": {
       "init": {
