@@ -1,6 +1,6 @@
 Panasonic SC-PMX802 for Home Assistant
 
-🇷🇺 [Русская документация] (README_RU.md)
+[🇷🇺 Русская документация](README_RU.md)
 
 Custom Home Assistant integration for full local control of the Panasonic SC-PMX802 micro Hi-Fi system (and compatible Panasonic StreamSDK / AllJoyn models) without cloud dependencies.
 It unites Panasonic's local AllJoyn HTTP bridge with Home Assistant's DLNA DMR and Google Cast entities in one unified player.
