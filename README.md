@@ -7,9 +7,13 @@ It unites Panasonic's local AllJoyn HTTP bridge with Home Assistant's DLNA DMR a
 Key Features
 
 • Unified Media Player: Controls power, all 9 inputs, physical transport (CD, USB, Bluetooth, DAB+), volume, and displays live track info and artwork from DLNA, Google Cast, and Airable internet radio.
+
 • Smart Setup & Entity Auto-Discovery: Validates device reachability by IP and automatically detects linked dlna_dmr and cast entities during initial setup.
+
 • Scheduled Volume Limit: Protects against accidental volume spikes during custom hours (e.g. 23:00–09:00, capped at 12/50 or 24%), catching both UI slider changes and physical remote/Cast adjustments.
+
 • 30 FM Presets & Auto-RDS: Supports up to 30 tuner slots with one-click frequency import from device memory and automatic station naming from RDS broadcasts.
+
 • Favorites & DSP Controls: Quick playback of Fav slots 1–9 with auto-fetched station titles, active source sensor, EQ modes, Bass/Treble sliders (-4..+4), and switches for D.Bass, Surround, High-Res Re-Master, and Dimmer.
 
 
