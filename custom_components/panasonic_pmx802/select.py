@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, EQ_MODES, EQ_PRESET_MAP, FAVORITE_PRESETS
+from .const import DOMAIN, EQ_MODES, EQ_PRESET_MAP, FAVORITE_PRESETS, SOURCES
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +26,7 @@ FAV_SOURCE_NAMES = {
     10: "AUX",
 }
 
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -35,6 +36,7 @@ async def async_setup_entry(
         PanasonicFMPresetSelect(coordinator, entry),
         PanasonicFavSelect(coordinator, entry),
     ])
+
 
 class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
     """Выбор режима эквалайзера (включая корректный возврат в MANUAL)."""
@@ -59,7 +61,8 @@ class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
             raw_treble = self.coordinator.data.get("treble")
             if raw_bass is None or raw_treble is None:
                 raise HomeAssistantError(
-                    "Cannot switch to MANUAL EQ before bass and treble values are read from the device."
+                    translation_domain=DOMAIN,
+                    translation_key="tone_not_ready",
                 )
             b = int(raw_bass) + 4
             t = int(raw_treble) + 4
@@ -73,6 +76,7 @@ class PanasonicEQSelect(CoordinatorEntity, SelectEntity):
         self.async_write_ha_state()
         await asyncio.sleep(0.4)
         await self.coordinator.async_request_refresh()
+
 
 class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
     """Выбор сохранённой FM-станции (1–30) из настроек интеграции."""
@@ -115,10 +119,14 @@ class PanasonicFMPresetSelect(CoordinatorEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         if code := self._presets.get(option):
             self.coordinator.fm_preset_index = self._attr_options.index(option)
+            if self.coordinator.data.get("source") != "FM":
+                await self.coordinator.async_send_alljoyn("SetSelector", SOURCES["FM"])
+                await asyncio.sleep(0.6)
             await self.coordinator.async_send_alljoyn("SetFolderMusicPlay", code)
             self.async_write_ha_state()
             await asyncio.sleep(0.5)
             await self.coordinator.async_request_refresh()
+
 
 class PanasonicFavSelect(CoordinatorEntity, SelectEntity):
     """Выбор ячейки общего избранного Fav 1–9 с точным сопоставлением индексов."""

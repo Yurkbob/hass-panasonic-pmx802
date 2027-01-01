@@ -3,10 +3,17 @@
     "step": {
       "user": {
         "title": "Connect Panasonic SC-PMX802",
-        "description": "Enter the IP address of your stereo system and select the linked DLNA player.",
+        "description": "Enter the IP address of your stereo system.",
         "data": {
-          "host": "Device IP Address",
-          "dlna_entity": "Linked DLNA Media Player (for volume control)"
+          "host": "Device IP Address"
+        }
+      },
+      "entities": {
+        "title": "Linked Media Players",
+        "description": "Detected DLNA and Google Cast entities have been pre-selected automatically. Adjust if needed.",
+        "data": {
+          "dlna_entity": "Linked DLNA Media Player (for volume control)",
+          "cast_entity": "Linked Google Cast Media Player (optional)"
         }
       }
     },
@@ -17,18 +24,13 @@
       "already_configured": "This device IP address is already configured."
     }
   },
-    "exceptions": {
-    "tone_not_ready": {
-      "message": "Bass and treble values have not been read from the device yet. Turn on the stereo first."
-    }
-  }
-
   "options": {
     "step": {
       "init": {
         "title": "Panasonic SC-PMX802 Options",
         "description": "Configure scheduled volume limits (PMX-802 scale: 0–50, where 12 = 24% in HA) and up to 30 FM station presets.",
         "data": {
+          "cast_entity": "Linked Google Cast Media Player (for Chromecast)",
           "volume_limit_enabled": "Enable scheduled maximum volume limit",
           "volume_limit_start": "Volume limit start time",
           "volume_limit_end": "Volume limit end time",
@@ -67,6 +69,11 @@
           "fm_30": "FM Preset 30"
         }
       }
+    }
+  },
+  "exceptions": {
+    "tone_not_ready": {
+      "message": "Bass and treble values have not been read from the device yet. Turn on the stereo first."
     }
   }
 }

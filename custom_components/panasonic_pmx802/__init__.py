@@ -31,6 +31,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+
 def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
     """Извлекает частоту (90.80MHz) и RDS-название из ответа GetLatestStatus."""
     if not b64_arg:
@@ -48,6 +49,7 @@ def _parse_fm_info(b64_arg: str) -> tuple[str | None, str | None]:
         return freq, rds
     except Exception:
         return None, None
+
 
 class PanasonicCoordinator(DataUpdateCoordinator):
     """Координатор локального опроса и управления центром."""
@@ -120,6 +122,48 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             _LOGGER.info("Автосохранение RDS для FM %s MHz: %s", freq_full, clean_rds)
             self.hass.config_entries.async_update_entry(self.entry, options=opts)
 
+    async def _async_fetch_network_media(self) -> tuple[str | None, str | None, bool]:
+        """Считывает название, логотип и признак интернет-радио из player:player/data."""
+        url = f"http://{self.host}/api/getData?path=player:player/data&roles=value"
+        try:
+            async with self.session.get(url, timeout=4) as resp:
+                if resp.status != 200:
+                    return None, None, False
+                data = json.loads(await resp.text())
+                if isinstance(data, list) and data:
+                    item = data[0]
+                    track_roles = item.get("trackRoles", {})
+                    media_roles = item.get("mediaRoles", {})
+                    meta = track_roles.get("mediaData", {}).get("metaData", {})
+
+                    context_path = str(item.get("contextPath", ""))
+                    track_path = str(track_roles.get("path", ""))
+                    service_id = str(meta.get("serviceID", ""))
+                    is_radio = (
+                        "airable" in context_path.lower()
+                        or "airable" in track_path.lower()
+                        or service_id == "airableRadios"
+                    )
+
+                    title = (
+                        track_roles.get("title")
+                        or meta.get("organization")
+                        or media_roles.get("title")
+                        or ""
+                    ).strip() or None
+
+                    icon = (
+                        track_roles.get("icon")
+                        or meta.get("icon")
+                        or media_roles.get("icon")
+                        or ""
+                    ).strip() or None
+
+                    return title, icon, is_radio
+        except Exception as err:
+            _LOGGER.debug("Не удалось получить player:player/data: %s", err)
+        return None, None, False
+
     async def async_send_alljoyn(self, apiname: str, arg: str = "", with_newline: bool = True) -> dict:
         """Отправка команды в мост panaext:set/alljoyn с блокировкой от наложения запросов."""
         async with self._lock:
@@ -149,6 +193,8 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             "source": "Network",
             "fm_freq": None,
             "fm_rds": None,
+            "net_title": None,
+            "net_icon": None,
             "eq": "FLAT",
             "bass": None,
             "treble": None,
@@ -156,6 +202,7 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             "surround": False,
             "dimmer": False,
             "remaster": False,
+            "net_is_radio": False,
         }
         try:
             pwr = await self.async_send_alljoyn("GetPower", "", False)
@@ -168,6 +215,8 @@ class PanasonicCoordinator(DataUpdateCoordinator):
             source = REVERSE_SOURCES.get(sel.get("arg", ""), "Network")
 
             fm_freq, fm_rds = None, None
+            net_title, net_icon, net_is_radio = None, None, False
+
             if source == "FM":
                 latest = await self.async_send_alljoyn("GetLatestStatus", "", False)
                 fm_freq, fm_rds = _parse_fm_info(latest.get("arg", ""))
@@ -175,6 +224,8 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                     fm_rds = prev.get("fm_rds")
                 if fm_freq and fm_rds:
                     self._try_save_rds_to_preset(fm_freq, fm_rds)
+            elif source == "Network":
+                net_title, net_icon, net_is_radio = await self._async_fetch_network_media()
 
             eq_resp = await self.async_send_alljoyn("GetPresetEQ", "", False)
             snd = await self.async_send_alljoyn("GetSoundStatus", "", False)
@@ -204,6 +255,8 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 "source": source,
                 "fm_freq": fm_freq,
                 "fm_rds": fm_rds,
+                "net_title": net_title,
+                "net_icon": net_icon,
                 "eq": eq_mode,
                 "bass": bass,
                 "treble": treble,
@@ -211,13 +264,16 @@ class PanasonicCoordinator(DataUpdateCoordinator):
                 "surround": surr.get("arg") == "AQ==",
                 "dimmer": dim.get("arg") == "AQ==",
                 "remaster": remaster.get("arg") == "AQ==",
+              "net_is_radio": net_is_radio,
             }
         except Exception as err:
             raise UpdateFailed(f"Ошибка связи с Panasonic PMX802: {err}") from err
 
+
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Перезагружает интеграцию при изменении настроек в UI."""
     await hass.config_entries.async_reload(entry.entry_id)
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Настройка интеграции из UI."""
@@ -228,6 +284,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Выгрузка интеграции."""

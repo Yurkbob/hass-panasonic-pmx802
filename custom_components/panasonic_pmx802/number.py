@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -21,6 +22,7 @@ async def async_setup_entry(
         PanasonicToneNumber(coordinator, entry, "bass", "Низкие (Bass)", "mdi:sine-wave"),
         PanasonicToneNumber(coordinator, entry, "treble", "Высокие (Treble)", "mdi:waveform"),
     ])
+
 
 class PanasonicToneNumber(CoordinatorEntity, NumberEntity):
     """Регулятор тембра (-4..+4) с двусторонней синхронизацией."""
@@ -45,14 +47,14 @@ class PanasonicToneNumber(CoordinatorEntity, NumberEntity):
         return float(val) if val is not None else None
 
     async def async_set_native_value(self, value: float) -> None:
-      if (
-          self.coordinator.data.get("bass") is None
-          or self.coordinator.data.get("treble") is None
-      ):
-          raise HomeAssistantError(
-              translation_domain=DOMAIN,
-              translation_key="tone_not_ready",
-          )
+        if (
+            self.coordinator.data.get("bass") is None
+            or self.coordinator.data.get("treble") is None
+        ):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="tone_not_ready",
+            )
 
         new_val = int(round(value))
         self.coordinator.data[self._key] = new_val

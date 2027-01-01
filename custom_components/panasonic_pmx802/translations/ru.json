@@ -3,10 +3,17 @@
     "step": {
       "user": {
         "title": "Подключение Panasonic SC-PMX802",
-        "description": "Укажите IP-адрес музыкального центра и выберите связанный DLNA-плеер.",
+        "description": "Укажите IP-адрес музыкального центра.",
         "data": {
-          "host": "IP-адрес устройства",
-          "dlna_entity": "Связанный DLNA Media Player (для громкости)"
+          "host": "IP-адрес устройства"
+        }
+      },
+      "entities": {
+        "title": "Связанные медиаплееры",
+        "description": "Найденные сущности DLNA и Google Cast подставлены автоматически. При необходимости скорректируйте выбор.",
+        "data": {
+          "dlna_entity": "Связанный DLNA Media Player (для громкости)",
+          "cast_entity": "Связанный Google Cast Media Player (опционально)"
         }
       }
     },
@@ -17,18 +24,13 @@
       "already_configured": "Устройство с таким IP-адресом уже настроено."
     }
   },
-    "exceptions": {
-    "tone_not_ready": {
-      "message": "Значения тембра (Bass и Treble) ещё не считаны с устройства. Сначала включите музыкальный центр."
-    }
-  }
-
   "options": {
     "step": {
       "init": {
         "title": "Настройки Panasonic SC-PMX802",
         "description": "Ограничение максимальной громкости по расписанию (шкала PMX-802: 0–50, где 12 = 24% в HA) и настройка 30 FM-станций.",
         "data": {
+          "cast_entity": "Связанный Google Cast Media Player (для Chromecast)",
           "volume_limit_enabled": "Включить ограничение максимальной громкости по расписанию",
           "volume_limit_start": "Время начала ограничения громкости",
           "volume_limit_end": "Время окончания ограничения громкости",
@@ -67,6 +69,11 @@
           "fm_30": "Пресет FM 30"
         }
       }
+    }
+  },
+  "exceptions": {
+    "tone_not_ready": {
+      "message": "Значения тембра (Bass и Treble) ещё не считаны с устройства. Сначала включите музыкальный центр."
     }
   }
 }

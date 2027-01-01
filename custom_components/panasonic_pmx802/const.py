@@ -2,9 +2,10 @@
 import base64
 
 DOMAIN = "panasonic_pmx802"
-PLATFORMS = ["media_player", "select", "number", "switch"]
+PLATFORMS = ["media_player", "select", "number", "switch", "sensor"]
 
 CONF_DLNA_ENTITY = "dlna_entity"
+CONF_CAST_ENTITY = "cast_entity"
 
 SOURCES = {
     "CD": "AgA=",
