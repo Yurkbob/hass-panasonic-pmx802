@@ -27,3 +27,68 @@ Step 2. Add & Configure
 2. Go to Settings → Devices & Services → Add Integration → Panasonic SC-PMX802.
 3. Enter the stereo's IP address — the wizard will verify the connection and auto-detect your DLNA and Google Cast entities on the next step.
 4. Open Configure on the integration card to import stored FM frequencies (1–30), enable Auto-RDS naming, or set a scheduled volume limit.
+
+### Lovelace Card Example
+
+type: vertical-stack
+cards:
+  - type: media-control
+    entity: media_player.gostinaia_panasonic_sc_pmx802
+  - type: horizontal-stack
+    cards:
+      - type: button
+        icon: mdi:skip-previous
+        name: Пред.
+        tap_action:
+          action: perform-action
+          perform_action: media_player.media_previous_track
+          target:
+            entity_id: media_player.gostinaia_panasonic_sc_pmx802
+      - type: button
+        icon: mdi:play-pause
+        name: Play/Pause
+        tap_action:
+          action: perform-action
+          perform_action: media_player.media_play_pause
+          target:
+            entity_id: media_player.gostinaia_panasonic_sc_pmx802
+      - type: button
+        icon: mdi:stop
+        name: Стоп
+        tap_action:
+          action: perform-action
+          perform_action: media_player.media_stop
+          target:
+            entity_id: media_player.gostinaia_panasonic_sc_pmx802
+      - type: button
+        icon: mdi:skip-next
+        name: След.
+        tap_action:
+          action: perform-action
+          perform_action: media_player.media_next_track
+          target:
+            entity_id: media_player.gostinaia_panasonic_sc_pmx802
+  - type: entities
+    show_header_toggle: false
+    entities:
+      - entity: sensor.gostinaia_panasonic_sc_pmx802_istochnik
+        name: Источник
+      - entity: select.gostinaia_panasonic_sc_pmx802_izbrannoe_fav
+        name: Избранное (Fav)
+      - entity: select.gostinaia_panasonic_sc_pmx802_fm_stantsiia
+        name: FM Станция
+      - entity: select.gostinaia_panasonic_sc_pmx802_ekvalaizer
+        name: Эквалайзер
+      - entity: number.gostinaia_panasonic_sc_pmx802_nizkie_bass
+        name: Низкие (Bass)
+      - entity: number.gostinaia_panasonic_sc_pmx802_vysokie_treble
+        name: Высокие (Treble)
+      - entity: switch.gostinaia_panasonic_sc_pmx802_d_bass
+        name: D.Bass
+      - entity: switch.gostinaia_panasonic_sc_pmx802_surround
+        name: Surround
+      - entity: switch.gostinaia_panasonic_sc_pmx802_high_res_re_master
+        name: High-Res Re-Master
+      - entity: switch.gostinaia_panasonic_sc_pmx802_dimmer_ekran
+        name: Dimmer (Экран)
+
